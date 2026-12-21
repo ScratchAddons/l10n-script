@@ -11,8 +11,6 @@ if (!process.env.TX_TOKEN) {
 
 const SA_ROOT = process.env.SA_ROOT || process.env.GITHUB_WORKSPACE || "./clone";
 
-// Number of files it can write at the same time
-const WRITE_CONCURRENCY = 40;
 // Number of API requests it can make at the same time
 const API_CONCURRENCY = 30;
 
@@ -39,16 +37,17 @@ try {
 const getTranslation = key => source[key]?.string || source[key];
 
 const splitTranslation = translation => {
-    const result = {};
+    const resultKeyValue = [];
     let c = 0;
     Object.keys(translation).forEach(key => {
-        const addonId = key.includes("/") ? key.split("/")[0] : "_general";
-        if (!result[addonId]) result[addonId] = {};
         if (translation[key] === getTranslation(key)) return;
         if (translation[key] === "") return;
-        result[addonId][key] = translation[key];
+        resultKeyValue.push([key, translation[key]]);
         c++;
     });
+    const result = Object.fromEntries(
+        resultKeyValue.sort((a, b) => a[0].localeCompare(b[0], "en"))
+    );
     return [result, c];
 };
 
@@ -105,9 +104,8 @@ const writeLocale = async item => {
             localesWithGeneral.push(saLocale);
             break;
         case "o:scratch-addons:p:scratch-addons-extension:r:addons-translation-new":
-            // Addons translation is weird. We need to separate the addons by keys.
             console.log(chalk`Pulled Addons Translation (addons-l10n): {cyan ${saLocale}}`);
-            path = `${SA_ROOT}/addons-l10n/${saLocale}/`;
+            path = `${SA_ROOT}/addons-l10n`;
             fixFormat("keyvaluejson", translationJSON);
             const [translations, available] = splitTranslation(translationJSON);
             n = available;
@@ -115,7 +113,7 @@ const writeLocale = async item => {
             // Note: n is the number of AVAILABLE translations here
             if ((n / all) < ADDONS_THRESHOLD) {
               try {
-                await fs.access(`${path}_general.json`);
+                await fs.access(`${path}/${saLocale}.json`);
               } catch (e) {
                 const pct = Math.round(n / all * 100);
                 console.log(chalk`{yellow WARN}: Threshold not reached for addons (${pct}% translated): ${saLocale}`);
@@ -123,32 +121,13 @@ const writeLocale = async item => {
               }
             }
             const resolver = new Intl.DisplayNames([saLocale], {type: "language"});
-            const generalTranslation = Object.assign({
+            const outputTranslations = Object.assign({
                 _locale: saLocale,
                 _locale_name: resolver.of(saLocale)
-            }, translations._general);
-            let generated = false;
-            let hasGeneral = false;
-            await eachLimit(Object.keys(translations), WRITE_CONCURRENCY, async addonId => {
-                const restringified = JSON.stringify(translations[addonId]);
-                if (restringified === "{}") return;
-                if (addonId === "_general") {
-                    hasGeneral = true;
-                    return;
-                }
-                await fs.mkdir(path, { recursive: true });
-                await fs.writeFile(`${path}${addonId}.json`, restringified, "utf8");
-                generated = true;
-            });
-            // Generate _general.json if
-            // 1) _general.json has translation (excluding _locale/_locale_name), OR
-            // 2) other parts are translated
-            if (generated || hasGeneral) {
-                const restringified = JSON.stringify(generalTranslation);
-                await fs.mkdir(path, { recursive: true });
-                await fs.writeFile(`${path}_general.json`, restringified, "utf8");
-                localesWithAddons.push(saLocale);
-            }
+            }, translations);
+
+            await fs.mkdir(path, { recursive: true });
+            await fs.writeFile(`${path}/${saLocale}.json`, JSON.stringify(outputTranslations), "utf8");
             break;
     }
 };
