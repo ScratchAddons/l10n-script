@@ -16,7 +16,6 @@
 */
 
 import {setTimeout} from "node:timers/promises";
-import fetch, {Blob, FormData} from "node-fetch";
 
 export default class TransifexClient {
     /**
